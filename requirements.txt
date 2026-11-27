@@ -1,0 +1,6 @@
+edge-tts
+pygame
+SpeechRecognition
+sounddevice
+google-genai
+python-dotenv
