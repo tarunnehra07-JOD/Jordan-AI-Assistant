@@ -1,5 +1,6 @@
 import asyncio
 import os
+import json
 import webbrowser
 import datetime
 import urllib.request
@@ -8,12 +9,15 @@ import edge_tts
 import pygame
 import speech_recognition as sr
 import sounddevice as sd
-from google import genai
-from google.genai import types
+from dotenv import load_dotenv
 
-# 1. Paste your Gemini API Key inside the double quotes (" ") below
-API_KEY = "Type your API key here"
-client = genai.Client(api_key=API_KEY)
+# 1. Load API Key securely from .env file
+env_path = os.path.join(os.path.dirname(__file__), ".env")
+load_dotenv(dotenv_path=env_path)
+API_KEY = os.getenv("GEMINI_API_KEY")
+
+# Bypass any broken Windows system proxy
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 # Deep, commanding English male voice
 VOICE = "en-US-ChristopherNeural"
@@ -30,7 +34,8 @@ async def speak(text):
     while pygame.mixer.music.get_busy():
         pygame.time.Clock().tick(10)
     pygame.mixer.music.unload()
-    os.remove("temp_voice.mp3")
+    if os.path.exists("temp_voice.mp3"):
+        os.remove("temp_voice.mp3")
 
 # 3. Jordan's LISTEN function
 def listen():
@@ -55,30 +60,57 @@ def listen():
         asyncio.run(speak("Please check your internet connection, Emperor."))
         return ""
 
-# 4. AI BRAIN function (Google Gemini + Free Instant Backup)
+# 4. AI BRAIN function (Clean Output)
 def ask_ai(question):
-    config = types.GenerateContentConfig(
-        system_instruction="Your name is Jordan. You are a highly intelligent, loyal, and sophisticated AI assistant built by your creator, whom you always address respectfully as 'Emperor'. Speak strictly in English with a cool, confident, Jarvis-like tone. Keep your answers crisp and concise (2 to 3 sentences max).",
-        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)
+    print("🧠 Thinking...")
+    system_prompt = (
+        "Your name is Jordan. You are a highly intelligent, loyal, and sophisticated AI assistant "
+        "built by your creator, whom you always address respectfully as 'Emperor'. "
+        "Speak strictly in English with a cool, confident, Jarvis-like tone. "
+        "Keep your answers crisp and concise (2 to 3 sentences max)."
     )
-    # Try Google Gemini first
-    for model_name in ["gemini-3.8-flash", "gemini-3.5-flash"]:
-        try:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=question,
-                config=config
-            )
-            return response.text
-        except Exception:
-            continue
 
-    # Free instant backup AI if Google servers are busy
+    # Try Google Gemini directly
+    if API_KEY:
+        for model_name in ["gemini-3.8-flash", "gemini-3.5-flash"]:
+            try:
+                url = urllib.parse.urlunparse((
+                    "https",
+                    "://googleapis.com",
+                    f"/v1beta/models/{model_name}:generateContent",
+                    "",
+                    f"key={API_KEY}",
+                    ""
+                ))
+                payload = {
+                    "system_instruction": {"parts": [{"text": system_prompt}]},
+                    "contents": [{"parts": [{"text": question}]}]
+                }
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"}
+                )
+                with opener.open(req, timeout=5) as response:
+                    data = json.loads(response.read().decode("utf-8"))
+                    return data["candidates"][0]["content"]["parts"][0]["text"]
+            except Exception:
+                continue
+
+    # Free instant backup AI
     try:
         prompt = f"Act like Jordan, a loyal and intelligent Jarvis-style AI assistant speaking strictly in English. Always address the user as 'Emperor'. Keep the reply concise in 2 sentences. Question: {question}"
-        url = "https://pollinations.ai" + urllib.parse.quote(prompt)
-        req = urllib.request.urlopen(url, timeout=10)
-        return req.read().decode("utf-8")
+        url = urllib.parse.urlunparse((
+            "https",
+            "text.pollinations.ai",
+            "/" + urllib.parse.quote(prompt),
+            "",
+            "",
+            ""
+        ))
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with opener.open(req, timeout=10) as response:
+            return response.read().decode("utf-8")
     except Exception:
         return "My servers are currently experiencing heavy traffic, Emperor. Please ask again."
 
